@@ -37,9 +37,9 @@
  *     }
  *
  * Reads of `/tag/<hashId>` use $lookup to assemble the full Pet in a single
- * round-trip. Guardians are dedup'd by email on write so a couple with two pets
- * shares one Guardian document — phone-number updates propagate across all
- * their pets without fan-out writes. The current open lost event (if any) is
+ * round-trip. `setPet` (seed/admin) dedups guardians by `email`, so a couple
+ * with two pets shares one Guardian document. `registerPet` (public form) never
+ * does: it stores `contactEmail` on new documents owned by that pet alone. The current open lost event (if any) is
  * looked up by `(petId, endedAt: null)` and exposed as `pet.lostEvent`. Past
  * resolved events stay in the collection as history.
  *
@@ -274,6 +274,48 @@ export class MongoPetRepository implements Seedable {
     );
   }
 
+  /** The `$set` / `$unset` that replaces a pet's profile — shared by `registerPet` and `setPet`. */
+  private static petUpdate(pet: Pet, guardianIds: ObjectId[], now: Date) {
+    return {
+      $set: {
+        status: pet.status,
+        name: pet.name,
+        pictureUrl: pet.pictureUrl,
+        ...(pet.birthdate ? { birthdate: pet.birthdate } : {}),
+        ...(pet.birthdate && pet.birthdateApproximate ? { birthdateApproximate: true } : {}),
+        ...(pet.gender ? { gender: pet.gender } : {}),
+        ...(pet.species ? { species: pet.species } : {}),
+        ...(pet.weightKg !== undefined ? { weightKg: pet.weightKg } : {}),
+        ...(pet.neutered !== undefined ? { neutered: pet.neutered } : {}),
+        ...(pet.breed ? { breed: pet.breed } : {}),
+        ...(pet.allergies?.length ? { allergies: pet.allergies } : {}),
+        ...(pet.about ? { about: pet.about } : {}),
+        // Proof of consent is only ever written, never cleared: saving a pet
+        // that carries none (a script, a seed) must not erase it.
+        ...(pet.consent ? { consent: pet.consent } : {}),
+        guardianIds,
+        updatedAt: now,
+      },
+      $unset: {
+        // Legacy: clear any embedded `lostInfo` field from the pre-collection
+        // schema. Safe to run unconditionally — it's a no-op when the field
+        // isn't there. Can be removed once all production docs are migrated.
+        lostInfo: "",
+        // The optional fields are replaced wholesale: saving a pet without
+        // one clears what an earlier save stored, instead of leaving it stale.
+        ...(pet.birthdate ? {} : { birthdate: "" }),
+        ...(pet.birthdate && pet.birthdateApproximate ? {} : { birthdateApproximate: "" }),
+        ...(pet.gender ? {} : { gender: "" }),
+        ...(pet.species ? {} : { species: "" }),
+        ...(pet.weightKg !== undefined ? {} : { weightKg: "" }),
+        ...(pet.neutered !== undefined ? {} : { neutered: "" }),
+        ...(pet.breed ? {} : { breed: "" }),
+        ...(pet.allergies?.length ? {} : { allergies: "" }),
+        ...(pet.about ? {} : { about: "" }),
+      } as Record<string, "">,
+    };
+  }
+
   // ── IPetRepository ────────────────────────────────────────────────────────
 
   async getPetEntry(hashId: string): Promise<PetEntry> {
@@ -364,6 +406,40 @@ export class MongoPetRepository implements Seedable {
     return { status: pet.status, pet };
   }
 
+  async registerPet(hashId: string, pet: Pet): Promise<boolean> {
+    const { pets, guardians, lostEvents } = await this.db();
+    const now = new Date();
+
+    // A registration is anonymous: always create this pet's own guardian
+    // documents, never look one up by e-mail (see `GuardianDoc.contactEmail`).
+    const docs = pet.guardians.map((g) => ({
+      _id: new ObjectId(),
+      name: g.name,
+      ...(g.email ? { contactEmail: g.email } : {}),
+      phones: g.phones,
+      social: g.social,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    const guardianIds = docs.map((doc) => doc._id);
+    if (docs.length > 0) await guardians.insertMany(docs);
+
+    // The status filter makes check-and-write one atomic step: of two
+    // concurrent registrations only one matches. No upsert, so an id that was
+    // never reserved stays unknown.
+    const result = await pets.updateOne(
+      { _id: hashId, status: "reserved" },
+      MongoPetRepository.petUpdate(pet, guardianIds, now),
+    );
+    if (result.matchedCount === 0) {
+      await guardians.deleteMany({ _id: { $in: guardianIds } });
+      return false;
+    }
+
+    await MongoPetRepository.reconcileLostEvent(lostEvents, hashId, pet, now);
+    return true;
+  }
+
   async setPet(hashId: string, pet: Pet): Promise<void> {
     const { pets, guardians, lostEvents } = await this.db();
     const now = new Date();
@@ -403,45 +479,7 @@ export class MongoPetRepository implements Seedable {
 
     await pets.updateOne(
       { _id: hashId },
-      {
-        $set: {
-          status: pet.status,
-          name: pet.name,
-          pictureUrl: pet.pictureUrl,
-          ...(pet.birthdate ? { birthdate: pet.birthdate } : {}),
-          ...(pet.birthdate && pet.birthdateApproximate ? { birthdateApproximate: true } : {}),
-          ...(pet.gender ? { gender: pet.gender } : {}),
-          ...(pet.species ? { species: pet.species } : {}),
-          ...(pet.weightKg !== undefined ? { weightKg: pet.weightKg } : {}),
-          ...(pet.neutered !== undefined ? { neutered: pet.neutered } : {}),
-          ...(pet.breed ? { breed: pet.breed } : {}),
-          ...(pet.allergies?.length ? { allergies: pet.allergies } : {}),
-          ...(pet.about ? { about: pet.about } : {}),
-          // Proof of consent is only ever written, never cleared: saving a pet
-          // that carries none (a script, a seed) must not erase it.
-          ...(pet.consent ? { consent: pet.consent } : {}),
-          guardianIds,
-          updatedAt: now,
-        },
-        $setOnInsert: { createdAt: now },
-        $unset: {
-          // Legacy: clear any embedded `lostInfo` field from the pre-collection
-          // schema. Safe to run unconditionally — it's a no-op when the field
-          // isn't there. Can be removed once all production docs are migrated.
-          lostInfo: "",
-          // The optional fields are replaced wholesale: saving a pet without
-          // one clears what an earlier save stored, instead of leaving it stale.
-          ...(pet.birthdate ? {} : { birthdate: "" }),
-          ...(pet.birthdate && pet.birthdateApproximate ? {} : { birthdateApproximate: "" }),
-          ...(pet.gender ? {} : { gender: "" }),
-          ...(pet.species ? {} : { species: "" }),
-          ...(pet.weightKg !== undefined ? {} : { weightKg: "" }),
-          ...(pet.neutered !== undefined ? {} : { neutered: "" }),
-          ...(pet.breed ? {} : { breed: "" }),
-          ...(pet.allergies?.length ? {} : { allergies: "" }),
-          ...(pet.about ? {} : { about: "" }),
-        } as Record<string, "">,
-      },
+      { ...MongoPetRepository.petUpdate(pet, guardianIds, now), $setOnInsert: { createdAt: now } },
       { upsert: true },
     );
 
@@ -498,9 +536,10 @@ export class MongoPetRepository implements Seedable {
 }
 
 function guardianDocToProfile(doc: GuardianDoc): Guardian {
+  const email = doc.email ?? doc.contactEmail;
   return {
     name: doc.name,
-    ...(doc.email ? { email: doc.email } : {}),
+    ...(email ? { email } : {}),
     phones: doc.phones,
     social: doc.social,
   };

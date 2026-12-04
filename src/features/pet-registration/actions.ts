@@ -7,6 +7,7 @@ import { savePetImage, SaveImageException } from "@/lib/blobs";
 import { PetRepositoryFactory } from "@/lib/repository";
 import { tomorrowUtcIso, validateBirthdateIso } from "@/lib/utils/birthdate";
 import { isValidEmail } from "@/lib/utils/email";
+import { isHashId } from "@/lib/utils/ids";
 import { tagPath } from "@/lib/utils/routes";
 import { readString } from "./form-data";
 import { parsePetDetails } from "./parse-details";
@@ -118,6 +119,17 @@ export async function submitPet(
     guardians.push(guardian.guardian);
   }
 
+  // The tag id arrives from the client, like everything else in a server action:
+  // check its shape, then that it is still waiting to be registered. Both come
+  // before the picture, which is stored under the id and would overwrite it.
+  if (typeof hashId !== "string" || !isHashId(hashId)) {
+    return { status: "error", message: "tag_unavailable" };
+  }
+  const repository = PetRepositoryFactory.getInstance();
+  if ((await repository.getPetEntry(hashId)).status !== "reserved") {
+    return { status: "error", message: "tag_unavailable" };
+  }
+
   let pictureUrl: string;
   try {
     pictureUrl = await savePetImage(hashId, pictureField);
@@ -148,7 +160,10 @@ export async function submitPet(
     guardians,
   };
 
-  await PetRepositoryFactory.getInstance().setPet(hashId, pet);
+  // Checked again, atomically: another submission may have taken the tag meanwhile.
+  if (!(await repository.registerPet(hashId, pet))) {
+    return { status: "error", message: "tag_unavailable" };
+  }
   revalidatePath(tagPath(hashId));
 
   return { status: "success" };

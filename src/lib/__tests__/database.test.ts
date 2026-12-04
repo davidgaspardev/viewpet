@@ -185,6 +185,20 @@ describe("Database Provider Abstraction", () => {
       });
     });
 
+    describe("registerPet", () => {
+        test("only writes into a reserved slot", async () => {
+            expect(await provider.registerPet("ghost", makePet())).toBe(false);
+            expect((await provider.getPetEntry("ghost")).status).toBe("missing");
+
+            await provider.reservePetId("slot");
+            expect(await provider.registerPet("slot", makePet({ name: "First" }))).toBe(true);
+            expect(await provider.registerPet("slot", makePet({ name: "Second" }))).toBe(false);
+            const entry = await provider.getPetEntry("slot");
+            if (entry.status !== "active") throw new Error(entry.status);
+            expect(entry.pet.name).toBe("First");
+        });
+    });
+
     describe("setPet", () => {
       test("stores pet data", async () => {
         const pet = makePet({

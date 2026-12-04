@@ -29,7 +29,8 @@ DATABASE_PROVIDER=mongodb  # produção — exige MONGODB_URI
 const repository = PetRepositoryFactory.getInstance();  // sempre Seedable
 
 repository.getPetEntry(hashId): Promise<PetEntry>     // PetEntry = missing | reserved | active | lost
-repository.setPet(hashId, pet): Promise<void>
+repository.registerPet(hashId, pet): Promise<boolean> // cadastro público: só grava em id `reserved`
+repository.setPet(hashId, pet): Promise<void>         // grava sem condição: só seed/admin
 repository.listPetEntries(): Promise<Array<{ id, status, name? }>>  // mais recentes primeiro
 
 // scripts/admin only (Seedable):
@@ -99,7 +100,16 @@ db.pets.aggregate([
 
 A ordem de `guardianIds` é preservada após o lookup (o provider reordena com base no array original). O lookup do lost event traz no máximo um documento (o aberto), exposto como `pet.lostEvent`.
 
-#### Write de pet (`setPet`)
+#### Cadastro público (`registerPet`)
+
+É a única escrita que um visitante anônimo dispara (o formulário de `/tag/<id>`):
+
+1. Insere um documento novo em `guardians` para cada tutor, com o e-mail em `contactEmail`. Esse campo fica fora do índice único de `email`, então um cadastro nunca encontra nem altera o contato de outra pessoa.
+2. `updateOne({ _id: hashId, status: "reserved" }, ...)`, sem upsert. A verificação e a escrita são um passo atômico: id desconhecido ou já cadastrado responde `false` (e os documentos do passo 1 são apagados).
+
+Consequência: cadastros pelo formulário não compartilham documento de tutor entre pets.
+
+#### Write de pet (`setPet`, seed/admin)
 
 1. Lê os `guardianIds` antigos do pet (se existir) para identificar órfãos.
 2. Pra cada `Guardian` em `pet.guardians`:

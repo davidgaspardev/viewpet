@@ -1,6 +1,38 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { PetRepositoryFactory } from "@/lib/repository";
+import { LocalPetRepository } from "@/lib/repository/local";
+import { StorageProviderFactory } from "@/lib/storage/factory";
+import { LocalStorageProvider } from "@/lib/storage/local";
 
 import { submitPet } from "../actions";
+
+// Outside a Next request there is no cache to revalidate.
+mock.module("next/cache", () => ({ revalidatePath: () => {} }));
+
+const TAG = "38q9uymz5c43";
+
+// Every test gets a throwaway database and upload folder, with `TAG` reserved.
+let dir: string;
+let repository: LocalPetRepository;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "viewpet-actions-"));
+  repository = new LocalPetRepository(join(dir, "db.json"));
+  await repository.reservePetId(TAG);
+  spyOn(PetRepositoryFactory, "getInstance").mockReturnValue(repository);
+  spyOn(StorageProviderFactory, "getInstance").mockReturnValue(
+    new LocalStorageProvider(join(dir, "uploads"), "/uploads"),
+  );
+});
+
+afterEach(() => {
+  mock.restore();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /**
  * A picture the storage layer rejects (wrong type) before it writes anything.
@@ -35,7 +67,47 @@ function formWith(overrides: Record<string, string | null> = {}): FormData {
   return form;
 }
 
-const submit = (form: FormData) => submitPet("38q9uymz5c43", { status: "idle" }, form);
+const submit = (form: FormData, id: string = TAG) => submitPet(id, { status: "idle" }, form);
+
+/** The valid form with a picture the storage layer accepts. */
+function saveableForm(overrides: Record<string, string> = {}): FormData {
+  const form = formWith(overrides);
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  form.set("picture", new File([png], "pet.png", { type: "image/png" }));
+  return form;
+}
+
+describe("submitPet tag availability", () => {
+  const unavailable = { status: "error" as const, message: "tag_unavailable" };
+
+  test("a reserved tag is registered", async () => {
+    expect(await submit(saveableForm())).toEqual({ status: "success" });
+    expect((await repository.getPetEntry(TAG)).status).toBe("active");
+  });
+
+  test("a registered tag cannot be registered again: data and picture stay", async () => {
+    await submit(saveableForm());
+    const before = await repository.getPetEntry(TAG);
+    const uploads = readdirSync(join(dir, "uploads"));
+    const again = saveableForm({ name: "Outro", g0_email: "outro@example.com" });
+    again.set("picture", new File(["x"], "pet.gif", { type: "image/gif" }));
+
+    expect(await submit(again)).toEqual(unavailable);
+    expect(await repository.getPetEntry(TAG)).toEqual(before);
+    expect(readdirSync(join(dir, "uploads"))).toEqual(uploads);
+  });
+
+  test("a tag that was never reserved is not created", async () => {
+    expect(await submit(saveableForm(), "zzzzzzzzzz")).toEqual(unavailable);
+    expect((await repository.getPetEntry("zzzzzzzzzz")).status).toBe("missing");
+  });
+
+  test("an id that is not a string of the right shape is refused", async () => {
+    for (const id of ["../etc/passwd", [TAG], { $ne: null }]) {
+      expect(await submit(saveableForm(), id as unknown as string)).toEqual(unavailable);
+    }
+  });
+});
 
 describe("submitPet consent", () => {
   test("a form with either box unticked is refused before anything else is processed", async () => {
