@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
-import { useActionState } from "react";
-import { useFormStatus } from "react-dom";
+import { startTransition, useActionState, useEffect, useId, useState, type FormEvent } from "react";
 
 import { Card } from "@/ui/Card";
 import { SnackbarProvider, useSnackbar } from "@/ui/Snackbar";
@@ -17,6 +15,7 @@ import { AllergiesField } from "./AllergiesField";
 import { BirthdateField } from "./BirthdateField";
 import { BreedField } from "./BreedField";
 import { ChoiceGroup } from "./ChoiceGroup";
+import { codeErrorTexts } from "./codeErrors";
 import { ConsentFields } from "./ConsentFields";
 import { RequiredMark } from "./FieldMarks";
 import { ADD_BUTTON_CLASS, HINT_CLASS, INPUT_CLASS, LABEL_CLASS } from "./fieldStyles";
@@ -24,6 +23,8 @@ import { FormIntro } from "./FormIntro";
 import { ImageUpload } from "./ImageUpload";
 import { NeuteredField } from "./NeuteredField";
 import { PhoneFields } from "./PhoneFields";
+import { PrimaryEmailField } from "./PrimaryEmailField";
+import { SharedUpdateNotice } from "./SharedUpdateNotice";
 import { SpeciesField } from "./SpeciesField";
 import { useKeyedList } from "./useKeyedList";
 import { WeightField } from "./WeightField";
@@ -48,7 +49,10 @@ const FULL_ROW = "sm:max-lg:col-span-2";
 
 // ── Guardian fields ───────────────────────────────────────────────────────────
 
-function GuardianFields({ index, dict }: { index: number; dict: Dict }) {
+type FormContext = { hashId: string; locale: Locale };
+
+function GuardianFields({ index, hashId, locale }: { index: number } & FormContext) {
+  const dict = getDictionary(locale);
   const p = `g${index}_`;
   const isPrimary = index === 0;
 
@@ -62,15 +66,20 @@ function GuardianFields({ index, dict }: { index: number; dict: Dict }) {
         placeholder={dict.guardianNamePlaceholder}
         hint={isPrimary ? dict.guardianNameHint : undefined}
       />
-      <Field
-        label={isPrimary ? dict.email : dict.guardianEmailOptional}
-        name={`${p}email`}
-        type="email"
-        required={isPrimary}
-        autoComplete="email"
-        placeholder={dict.guardianEmailPlaceholder}
-        hint={isPrimary ? dict.guardianEmailHint : undefined}
-      />
+      {isPrimary ? (
+        // The primary guardian proves the address is theirs; it may be shared across their pets.
+        <div className={FULL_ROW}>
+          <PrimaryEmailField name={`${p}email`} hashId={hashId} locale={locale} />
+        </div>
+      ) : (
+        <Field
+          label={dict.guardianEmailOptional}
+          name={`${p}email`}
+          type="email"
+          autoComplete="email"
+          placeholder={dict.guardianEmailPlaceholder}
+        />
+      )}
 
       <div className={FULL_ROW}>
         <PhoneFields prefix={p} isPrimaryGuardian={isPrimary} dict={dict} />
@@ -101,7 +110,8 @@ function GuardianFields({ index, dict }: { index: number; dict: Dict }) {
 
 // ── Guardian list (dynamic) ───────────────────────────────────────────────────
 
-function GuardianList({ dict }: { dict: Dict }) {
+function GuardianList({ hashId, locale }: FormContext) {
+  const dict = getDictionary(locale);
   const { keys, add, remove } = useKeyedList();
 
   return (
@@ -124,7 +134,7 @@ function GuardianList({ dict }: { dict: Dict }) {
             ) : undefined
           }
         >
-          <GuardianFields index={idx} dict={dict} />
+          <GuardianFields index={idx} hashId={hashId} locale={locale} />
         </Card>
       ))}
 
@@ -164,13 +174,25 @@ function PetFormBody({ hashId, locale }: PetFormProps) {
   const { show } = useSnackbar();
   // Lifted here because the breed field's suggestions depend on it.
   const [species, setSpecies] = useState<PetSpecies>();
-  const [state, formAction] = useActionState<SubmitState, FormData>(
+  // The primary guardian's address as typed: the question about other pets is about one address.
+  const [primaryEmail, setPrimaryEmail] = useState("");
+  const [state, formAction, pending] = useActionState<SubmitState, FormData>(
     submitPet.bind(null, hashId),
     initialState,
   );
 
+  // Submitted by hand: React clears a form after running its `action`, and
+  // everything typed (the picture included) has to survive a wrong code or the
+  // question about the other pets.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    startTransition(() => formAction(data));
+  };
+
   // Server error code → text; anything else (`missing_fields`) is the generic one.
   const errorTexts: Record<string, string> = {
+    ...codeErrorTexts(dict),
     too_many_requests: dict.errorTooMany,
     invalid_picture: dict.errorPicture,
     invalid_picture_type: dict.errorPictureType,
@@ -197,7 +219,15 @@ function PetFormBody({ hashId, locale }: PetFormProps) {
       <main className="mx-auto min-h-screen w-full max-w-md px-4 pb-16 pt-24 sm:max-w-2xl sm:px-6 lg:max-w-5xl">
         <FormIntro hashId={hashId} locale={locale} />
 
-        <form action={formAction} className="mt-8 md:mt-10">
+        <form
+          action={formAction}
+          onSubmit={submit}
+          onChange={(event) => {
+            const field = event.target as unknown as HTMLInputElement;
+            if (field.name === "g0_email") setPrimaryEmail(field.value.trim());
+          }}
+          className="mt-8 md:mt-10"
+        >
           <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
             <div className="space-y-6">
               <Card step={1} title={dict.petSection} description={dict.petSectionHint}>
@@ -235,15 +265,19 @@ function PetFormBody({ hashId, locale }: PetFormProps) {
             </div>
 
             <div className="space-y-6">
-              <GuardianList dict={dict} />
+              <GuardianList hashId={hashId} locale={locale} />
             </div>
           </div>
 
           <ConsentFields locale={locale} />
 
+          {state.status === "confirm_shared" && state.email === primaryEmail && (
+            <SharedUpdateNotice key={state.email} email={state.email} otherPets={state.otherPets} locale={locale} />
+          )}
+
           <div className="mx-auto mt-6 max-w-md space-y-3 text-center">
             <p className="text-sm text-ink/70">{dict.submitNotice}</p>
-            <SubmitButton labelIdle={dict.submit} labelBusy={dict.submitting} />
+            <SubmitButton pending={pending} labelIdle={dict.submit} labelBusy={dict.submitting} />
           </div>
         </form>
       </main>
@@ -312,8 +346,7 @@ function Field({
   );
 }
 
-function SubmitButton({ labelIdle, labelBusy }: { labelIdle: string; labelBusy: string }) {
-  const { pending } = useFormStatus();
+function SubmitButton({ pending, labelIdle, labelBusy }: { pending: boolean; labelIdle: string; labelBusy: string }) {
   return (
     <button
       type="submit"

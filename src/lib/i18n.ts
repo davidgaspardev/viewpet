@@ -151,6 +151,30 @@ type Dictionary = {
   errorPhoneChannels: string;
   errorEmail: string;
   errorTagUnavailable: string;
+  // Confirmation of the primary guardian's e-mail by a one-time code
+  codeSend: string;
+  codeSending: string;
+  codeResend: string;
+  codeResendIn: (seconds: number) => string;
+  codeLabel: string;
+  codePlaceholder: string;
+  codeHint: string;
+  codeSent: (email: string, minutes: number) => string;
+  codePrivacyNote: string;
+  errorCodeRequired: string;
+  errorCodeWrong: string;
+  errorCodeExpired: string;
+  errorCodeLocked: string;
+  errorCodeCooldown: string;
+  errorTooManyCodes: string;
+  errorVerificationUnavailable: string;
+  // Shown when the confirmed e-mail's guardian is also published on other pets
+  sharedUpdateTitle: string;
+  sharedUpdateBody: (otherPets: number) => string;
+  sharedUpdateAccept: string;
+  // The e-mail that carries the code
+  codeMailSubject: string;
+  codeMailBody: (code: string, minutes: number) => string;
   errorDetails: string;
   errorWeight: (max: number) => string;
   errorConsent: string;
@@ -323,6 +347,32 @@ const dictionaries: Record<Locale, Dictionary> = {
     errorWeight: (max) => `Peso inválido. Digite em quilos, até ${max}. Ex.: 4,5.`,
     errorConsent: "Marque as duas caixas de aceite para publicar a página.",
     errorTagUnavailable: "Esta tag não está disponível para cadastro. Recarregue a página.",
+    codeSend: "Enviar código",
+    codeSending: "Enviando código...",
+    codeResend: "Enviar outro código",
+    codeResendIn: (seconds) => `Enviar outro em ${seconds} s`,
+    codeLabel: "Código de confirmação",
+    codePlaceholder: "000000",
+    codeHint: "Para confirmar que o e-mail é seu, toque em “Enviar código” e digite os 6 números que chegarem.",
+    codeSent: (email, minutes) =>
+      `Código enviado para ${email}. Ele vale por ${minutes} minutos. Não chegou? Confira o spam.`,
+    codePrivacyNote: "Ao pedir o código, usamos seu e-mail para enviá-lo, como diz a Política de Privacidade.",
+    errorCodeRequired: "Confirme seu e-mail: peça o código e digite os 6 números.",
+    errorCodeWrong: "Código incorreto. Confira os 6 números do e-mail.",
+    errorCodeExpired: "Este código não vale mais para este e-mail. Peça outro.",
+    errorCodeLocked: "Muitas tentativas com este código. Peça outro.",
+    errorCodeCooldown: "Acabamos de enviar um código. Aguarde um minuto para pedir outro.",
+    errorTooManyCodes: "Códigos demais pedidos. Aguarde algumas horas e tente de novo.",
+    errorVerificationUnavailable: "Não conseguimos confirmar o e-mail agora. Tente novamente em instantes.",
+    sharedUpdateTitle: "Isso muda outras páginas",
+    sharedUpdateBody: (otherPets) =>
+      otherPets === 1
+        ? "Este e-mail já é o contato de outro pet. O nome, os celulares e as redes sociais que você digitou agora vão substituir os que aparecem na página dele."
+        : `Este e-mail já é o contato de outros ${otherPets} pets. O nome, os celulares e as redes sociais que você digitou agora vão substituir os que aparecem nas páginas deles.`,
+    sharedUpdateAccept: "Entendi: atualizar também e publicar",
+    codeMailSubject: "Seu código de confirmação do ViewPet",
+    codeMailBody: (code, minutes) =>
+      `Seu código de confirmação do ViewPet é: ${code}\n\nDigite-o no cadastro do pet. Ele vale por ${minutes} minutos e só pode ser usado uma vez.\n\nSe você não pediu este código, ignore esta mensagem: nada é publicado sem ele.`,
     consentLegend: "Termos e autorização",
     consentTerms: {
       before: "Li e aceito os ",
@@ -498,6 +548,32 @@ const dictionaries: Record<Locale, Dictionary> = {
     errorWeight: (max) => `Invalid weight. Enter it in kilograms, up to ${max}. E.g. 4.5.`,
     errorConsent: "Tick both boxes to publish the page.",
     errorTagUnavailable: "This tag isn't available for registration. Reload the page.",
+    codeSend: "Send code",
+    codeSending: "Sending code...",
+    codeResend: "Send another code",
+    codeResendIn: (seconds) => `Send another in ${seconds} s`,
+    codeLabel: "Confirmation code",
+    codePlaceholder: "000000",
+    codeHint: "To confirm the email is yours, tap “Send code” and type the 6 digits you receive.",
+    codeSent: (email, minutes) =>
+      `Code sent to ${email}. It is valid for ${minutes} minutes. Not there? Check your spam folder.`,
+    codePrivacyNote: "When you ask for the code, we use your email to send it, as the Privacy Policy says.",
+    errorCodeRequired: "Confirm your email: ask for the code and type the 6 digits.",
+    errorCodeWrong: "Wrong code. Check the 6 digits in the email.",
+    errorCodeExpired: "This code is no longer valid for this email. Ask for another one.",
+    errorCodeLocked: "Too many attempts with this code. Ask for another one.",
+    errorCodeCooldown: "We have just sent a code. Wait a minute before asking for another.",
+    errorTooManyCodes: "Too many codes requested. Wait a few hours and try again.",
+    errorVerificationUnavailable: "We couldn't confirm the email right now. Try again shortly.",
+    sharedUpdateTitle: "This changes other pages",
+    sharedUpdateBody: (otherPets) =>
+      otherPets === 1
+        ? "This email is already the contact of another pet. The name, phone numbers and social links you typed now will replace the ones shown on its page."
+        : `This email is already the contact of ${otherPets} other pets. The name, phone numbers and social links you typed now will replace the ones shown on their pages.`,
+    sharedUpdateAccept: "I understand: update them too and publish",
+    codeMailSubject: "Your ViewPet confirmation code",
+    codeMailBody: (code, minutes) =>
+      `Your ViewPet confirmation code is: ${code}\n\nType it in your pet's registration. It is valid for ${minutes} minutes and works only once.\n\nIf you didn't ask for this code, ignore this message: nothing is published without it.`,
     consentLegend: "Terms and authorization",
     consentTerms: {
       before: "I have read and accept the ",

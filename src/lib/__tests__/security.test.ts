@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { imageRemotePatterns } from "../utils/image-hosts";
 import { detectImageMime } from "../utils/image-type";
-import { clientIp, createRateLimiter } from "../utils/rate-limit";
+import { clientIp, createRateLimiter, ipBucket } from "../utils/rate-limit";
 
 describe("detectImageMime", () => {
   const bytes = (text: string) => new TextEncoder().encode(text);
@@ -78,5 +78,24 @@ describe("imageRemotePatterns", () => {
 
   test("ignores values that are not hosts or http(s) URLs", () => {
     expect(hosts({ IMAGE_HOSTS: "ftp://x.example.com,http://" })).toEqual(hosts({}));
+  });
+});
+
+describe("ipBucket", () => {
+  test("counts an IPv4 address by itself, mapped or not", () => {
+    expect(ipBucket("203.0.113.7")).toBe("203.0.113.7");
+    expect(ipBucket("::ffff:203.0.113.7")).toBe("203.0.113.7");
+  });
+
+  test("counts an IPv6 address by its /64", () => {
+    const block = ipBucket("2001:db8:1:2::1");
+    expect(block).toBe("2001:db8:1:2::/64");
+    expect(ipBucket("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff")).toBe(block);
+    expect(ipBucket("2001:db8:1:3::1")).not.toBe(block);
+    expect(ipBucket("::1")).toBe("0:0:0:0::/64");
+  });
+
+  test("leaves anything else alone", () => {
+    expect(ipBucket("unknown")).toBe("unknown");
   });
 });

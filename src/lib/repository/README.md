@@ -29,7 +29,8 @@ DATABASE_PROVIDER=mongodb  # produção — exige MONGODB_URI
 const repository = PetRepositoryFactory.getInstance();  // sempre Seedable
 
 repository.getPetEntry(hashId): Promise<PetEntry>     // PetEntry = missing | reserved | active | lost
-repository.registerPet(hashId, pet): Promise<boolean> // cadastro público: só grava em id `reserved`
+repository.registerPet(hashId, pet, { verifiedEmail? }): Promise<boolean> // cadastro público: só grava em id `reserved`
+repository.countPetsAffectedBy(guardian): Promise<number> // quantas páginas mudariam ao salvar esse tutor com o e-mail confirmado
 repository.setPet(hashId, pet): Promise<void>         // grava sem condição: só seed/admin
 repository.listPetEntries(): Promise<Array<{ id, status, name? }>>  // mais recentes primeiro
 
@@ -66,11 +67,11 @@ Flat. Um único JSON em `data/local.db.json`, mesma estrutura do mock `src/data/
 }
 ```
 
-Sem split de collection, sem dedup de tutores, sem histórico de lost events. É só dev/teste — manter o arquivo legível e fácil de editar à mão é mais importante que reproduzir a normalização do banco real.
+Sem split de collection, sem histórico de lost events e sem dedup de tutores, com uma exceção: o tutor principal cadastrado com e-mail confirmado ganha a marca interna `shared`, e as cópias marcadas com o mesmo e-mail são atualizadas juntas, como o documento compartilhado do Mongo. É só dev/teste — manter o arquivo legível e fácil de editar à mão é mais importante que reproduzir a normalização do banco real.
 
 ### MongoPetRepository
 
-Três collections. Pets referenciam tutores via `guardianIds: ObjectId[]` (ordem importa — índice 0 é o principal). Em `setPet` (seed/admin), tutores com email são deduplicados, então um casal com dois pets compartilha um único documento e atualizar o telefone reflete em todos. O cadastro público (`registerPet`) nunca compartilha: cada pet ganha os próprios documentos. Lost events vivem em coleção própria com `petId` apontando pro pet, e o evento "aberto" (se houver) é descoberto pelo filtro `{ petId, endedAt: null }` — eventos resolvidos ficam como histórico.
+Três collections. Pets referenciam tutores via `guardianIds: ObjectId[]` (ordem importa — índice 0 é o principal). Em `setPet` (seed/admin), tutores com email são deduplicados, então um casal com dois pets compartilha um único documento e atualizar o telefone reflete em todos. O cadastro público (`registerPet`) só compartilha o do tutor principal com e-mail confirmado: os demais tutores ganham documentos próprios do pet. Lost events vivem em coleção própria com `petId` apontando pro pet, e o evento "aberto" (se houver) é descoberto pelo filtro `{ petId, endedAt: null }` — eventos resolvidos ficam como histórico.
 
 Três collections (`pets`, `guardians` e `lost_events`) com índices criados sob demanda na primeira conexão. A collection de eventos já se chamou `lostEvents`: se um banco ainda a tiver com o nome antigo, ela é renomeada para `lost_events` nessa mesma primeira conexão (com documentos e índices).
 
@@ -104,10 +105,12 @@ A ordem de `guardianIds` é preservada após o lookup (o provider reordena com b
 
 É a única escrita que um visitante anônimo dispara (o formulário de `/tag/<id>`):
 
-1. Insere um documento novo em `guardians` para cada tutor, com o e-mail em `contactEmail`. Esse campo fica fora do índice único de `email`, então um cadastro nunca encontra nem altera o contato de outra pessoa.
-2. `updateOne({ _id: hashId, status: "reserved" }, ...)`, sem upsert. A verificação e a escrita são um passo atômico: id desconhecido ou já cadastrado responde `false` (e os documentos do passo 1 são apagados).
+1. Com `verifiedEmail` igual ao e-mail do tutor principal, busca o documento compartilhado desse e-mail (`email`), criando-o se não existir, sem alterar um existente.
+2. Insere um documento novo em `guardians` para cada um dos outros tutores, com o e-mail em `contactEmail`. Esse campo fica fora do índice único de `email`, então um e-mail não confirmado nunca encontra nem altera o contato de outra pessoa.
+3. `updateOne({ _id: hashId, status: "reserved" }, ...)`, sem upsert. A verificação e a escrita são um passo atômico: id desconhecido ou já cadastrado responde `false` (e os documentos criados nos passos 1 e 2 são apagados).
+4. Só então grava nome, celulares e redes sociais no documento compartilhado, o que vale para todos os pets que o usam.
 
-Consequência: cadastros pelo formulário não compartilham documento de tutor entre pets.
+Quem chama é responsável por só passar `verifiedEmail` depois de conferir o código (`submitPet`).
 
 #### Write de pet (`setPet`, seed/admin)
 

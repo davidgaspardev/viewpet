@@ -12,6 +12,8 @@ Código de alto nível depende de uma abstração (a "porta"), não de uma imple
 |---|---|---|
 | `PetRepository` / `Seedable` | `src/lib/repository/interface.ts` | `local.ts` (JSON em disco), `mongodb.ts` (MongoDB) |
 | `StorageProvider` | `src/lib/storage/interface.ts` | `local.ts` (`public/uploads/`), `s3.ts` (AWS S3) |
+| `EmailProvider` | `src/lib/email/interface.ts` | `local.ts` (log, para dev e testes), `resend.ts` (Resend) |
+| `VerificationStore` | `src/lib/verification/interface.ts` | `local.ts` (JSON em disco), `mongodb.ts` (MongoDB) |
 
 **Anatomia do padrão nesses dois casos:**
 

@@ -38,19 +38,20 @@
  *
  * Reads of `/tag/<hashId>` use $lookup to assemble the full Pet in a single
  * round-trip. `setPet` (seed/admin) dedups guardians by `email`, so a couple
- * with two pets shares one Guardian document. `registerPet` (public form) never
- * does: it stores `contactEmail` on new documents owned by that pet alone.
+ * with two pets shares one Guardian document. `registerPet` (public form) does
+ * so only for the primary guardian whose e-mail was confirmed; every other
+ * guardian gets a new document owned by that pet alone, with `contactEmail`.
  * The current open lost event (if any) is
  * looked up by `(petId, endedAt: null)` and exposed as `pet.lostEvent`. Past
  * resolved events stay in the collection as history.
  *
- * Environment
- * ───────────
- * MONGODB_URI — MongoDB connection string (default: mongodb://localhost:27017/viewpet)
+ * The connection comes from `lib/mongo-client` (`MONGODB_URI`).
  */
 
-import { MongoClient, ObjectId, type Collection, type Db } from "mongodb";
-import type { Seedable, Pet, PetEntry, PetEntrySummary } from "../interface";
+import { ObjectId, type Collection, type Db } from "mongodb";
+import { mongoDatabase, resetMongoConnection } from "../../mongo-client";
+import { sameContact } from "../../utils/same-contact";
+import type { Seedable, Pet, PetEntry, PetEntrySummary, RegisterOptions } from "../interface";
 import {
   isPetSpecies,
   isPetStatus,
@@ -68,17 +69,12 @@ type Collections = {
 
 declare global {
   // eslint-disable-next-line no-var
-  var _mongoClientPromise: Promise<MongoClient> | undefined;
-  // eslint-disable-next-line no-var
-  var _mongoDbName: string | undefined;
-  // eslint-disable-next-line no-var
   var _mongoIndexesPromise: Promise<void> | undefined;
 }
 
 /** Exposed for testing — resets the singleton so tests can inject a fresh URI. */
 export function resetMongoClient(): void {
-  globalThis._mongoClientPromise = undefined;
-  globalThis._mongoDbName = undefined;
+  resetMongoConnection();
   globalThis._mongoIndexesPromise = undefined;
 }
 
@@ -92,14 +88,7 @@ export class MongoPetRepository implements Seedable {
   // ── Private infrastructure ────────────────────────────────────────────────
 
   private async db(): Promise<Collections> {
-    if (!globalThis._mongoClientPromise) {
-      const uri = process.env.MONGODB_URI ?? "mongodb://localhost:27017/viewpet";
-      globalThis._mongoDbName = new URL(uri).pathname.slice(1) || "viewpet";
-      globalThis._mongoClientPromise = new MongoClient(uri).connect();
-    }
-
-    const client = await globalThis._mongoClientPromise;
-    const database = client.db(globalThis._mongoDbName ?? "viewpet");
+    const database = await mongoDatabase();
 
     // Cache the promise so concurrent first-calls share one ensureIndexes run.
     // On rejection the cache is cleared so the next call retries rather than
@@ -407,13 +396,50 @@ export class MongoPetRepository implements Seedable {
     return { status: pet.status, pet };
   }
 
-  async registerPet(hashId: string, pet: Pet): Promise<boolean> {
+  /**
+   * The id of the shared guardian of a confirmed e-mail, creating it when there
+   * is none. An existing one is left as it is: the caller updates it only after
+   * the registration went through.
+   */
+  private static async ensureSharedGuardian(
+    guardians: Collection<GuardianDoc>,
+    guardian: Guardian & { email: string },
+    now: Date,
+  ): Promise<{ id: ObjectId; created: boolean }> {
+    const candidate = new ObjectId();
+    const doc = await guardians.findOneAndUpdate(
+      { email: guardian.email },
+      {
+        $setOnInsert: {
+          _id: candidate,
+          name: guardian.name,
+          email: guardian.email,
+          phones: guardian.phones,
+          social: guardian.social,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true, returnDocument: "after" },
+    );
+    if (!doc) throw new Error("Failed to upsert guardian");
+    return { id: doc._id, created: doc._id.equals(candidate) };
+  }
+
+  async registerPet(hashId: string, pet: Pet, { verifiedEmail }: RegisterOptions = {}): Promise<boolean> {
     const { pets, guardians, lostEvents } = await this.db();
     const now = new Date();
 
-    // A registration is anonymous: always create this pet's own guardian
-    // documents, never look one up by e-mail (see `GuardianDoc.contactEmail`).
-    const docs = pet.guardians.map((g) => ({
+    const [primary] = pet.guardians;
+    const confirmed =
+      verifiedEmail && primary?.email === verifiedEmail ? { ...primary, email: verifiedEmail } : undefined;
+    const shared = confirmed
+      ? await MongoPetRepository.ensureSharedGuardian(guardians, confirmed, now)
+      : undefined;
+
+    // Everyone else is unproven: always this pet's own documents, never looked
+    // up by e-mail (see `GuardianDoc.contactEmail`).
+    const docs = pet.guardians.slice(confirmed ? 1 : 0).map((g) => ({
       _id: new ObjectId(),
       name: g.name,
       ...(g.email ? { contactEmail: g.email } : {}),
@@ -422,7 +448,7 @@ export class MongoPetRepository implements Seedable {
       createdAt: now,
       updatedAt: now,
     }));
-    const guardianIds = docs.map((doc) => doc._id);
+    const ownIds = docs.map((doc) => doc._id);
     if (docs.length > 0) await guardians.insertMany(docs);
 
     // The status filter makes check-and-write one atomic step: of two
@@ -430,15 +456,33 @@ export class MongoPetRepository implements Seedable {
     // never reserved stays unknown.
     const result = await pets.updateOne(
       { _id: hashId, status: "reserved" },
-      MongoPetRepository.petUpdate(pet, guardianIds, now),
+      MongoPetRepository.petUpdate(pet, shared ? [shared.id, ...ownIds] : ownIds, now),
     );
     if (result.matchedCount === 0) {
-      await guardians.deleteMany({ _id: { $in: guardianIds } });
+      await guardians.deleteMany({ _id: { $in: ownIds } });
+      if (shared?.created && (await pets.countDocuments({ guardianIds: shared.id })) === 0) {
+        await guardians.deleteOne({ _id: shared.id });
+      }
       return false;
+    }
+
+    if (confirmed && shared) {
+      await guardians.updateOne(
+        { _id: shared.id },
+        { $set: { name: confirmed.name, phones: confirmed.phones, social: confirmed.social, updatedAt: now } },
+      );
     }
 
     await MongoPetRepository.reconcileLostEvent(lostEvents, hashId, pet, now);
     return true;
+  }
+
+  async countPetsAffectedBy(guardian: Guardian): Promise<number> {
+    if (!guardian.email) return 0;
+    const { pets, guardians } = await this.db();
+    const doc = await guardians.findOne({ email: guardian.email });
+    if (!doc || sameContact(guardianDocToProfile(doc), guardian)) return 0;
+    return pets.countDocuments({ guardianIds: doc._id, status: { $in: ["active", "lost"] } });
   }
 
   async setPet(hashId: string, pet: Pet): Promise<void> {

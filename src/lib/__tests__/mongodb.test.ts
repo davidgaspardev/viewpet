@@ -242,6 +242,82 @@ describe("MongoPetRepository", () => {
       expect(results.filter(Boolean)).toHaveLength(1);
       expect(await guardianDocs()).toBe(1);
     });
+
+    describe("with the primary guardian's e-mail confirmed", () => {
+      const verified = { verifiedEmail: owner.email };
+      const rawGuardians = () => cleanupClient.db("viewpet").collection("guardians").find().toArray();
+      const guardiansOf = async (provider: MongoPetRepository, id: string) => {
+        const entry = await provider.getPetEntry(id);
+        if (entry.status !== "active") throw new Error(entry.status);
+        return entry.pet.guardians;
+      };
+
+      async function reserved(...ids: string[]) {
+        const provider = new MongoPetRepository();
+        for (const id of ids) await provider.reservePetId(id);
+        return provider;
+      }
+
+      test("writes the shared `email` key, and `contactEmail` for everyone else", async () => {
+        const provider = await reserved("slot1");
+        const second = { ...stranger, name: "Outra", email: "outra@example.com" };
+        await provider.registerPet("slot1", makePet({ guardians: [owner, second] }), verified);
+        const [first, other] = await rawGuardians().then((docs) =>
+          docs.sort((a, b) => String(a.name).localeCompare(String(b.name))).reverse(),
+        );
+        expect(first).toMatchObject({ email: owner.email });
+        expect(first).not.toHaveProperty("contactEmail");
+        expect(other).toMatchObject({ contactEmail: "outra@example.com" });
+        expect(other).not.toHaveProperty("email");
+        expect(await guardiansOf(provider, "slot1")).toEqual([owner, second]);
+      });
+
+      test("two pets share one document, and the newer contact shows on both", async () => {
+        const provider = await reserved("first", "second");
+        await provider.registerPet("first", makePet({ guardians: [owner] }), verified);
+        expect(await provider.countPetsAffectedBy(owner)).toBe(0);
+        expect(await provider.countPetsAffectedBy(stranger)).toBe(1);
+
+        await provider.registerPet("second", makePet({ guardians: [stranger] }), verified);
+        expect(await guardianDocs()).toBe(1);
+        expect(await guardiansOf(provider, "first")).toEqual([stranger]);
+        expect(await guardiansOf(provider, "second")).toEqual([stranger]);
+        expect(await provider.countPetsAffectedBy(owner)).toBe(2);
+      });
+
+      test("reuses a seeded guardian with that e-mail", async () => {
+        const provider = await reserved("slot1");
+        await provider.setPet("seeded", makePet({ guardians: [owner] }));
+        await provider.registerPet("slot1", makePet({ guardians: [stranger] }), verified);
+        expect(await guardianDocs()).toBe(1);
+        expect(await guardiansOf(provider, "seeded")).toEqual([stranger]);
+      });
+
+      test("only the primary guardian: a confirmed address elsewhere changes nothing", async () => {
+        const provider = await reserved("slot1");
+        await provider.setPet("seeded", makePet({ guardians: [owner] }));
+        const primary = { ...stranger, email: "intruso@example.com" };
+        await provider.registerPet("slot1", makePet({ guardians: [primary, stranger] }), verified);
+        expect(await guardiansOf(provider, "seeded")).toEqual([owner]);
+        expect(await guardianDocs()).toBe(3);
+      });
+
+      test("a registration that loses the tag leaves the shared guardian alone", async () => {
+        const provider = await reserved("slot1");
+        await provider.setPet("seeded", makePet({ guardians: [owner] }));
+        await provider.registerPet("slot1", makePet());
+        const before = await guardianDocs();
+        expect(await provider.registerPet("slot1", makePet({ guardians: [stranger] }), verified)).toBe(false);
+        expect(await guardiansOf(provider, "seeded")).toEqual([owner]);
+        expect(await guardianDocs()).toBe(before);
+      });
+
+      test("and one it had just created doesn't stay behind", async () => {
+        const provider = new MongoPetRepository();
+        expect(await provider.registerPet("ghost", makePet({ guardians: [owner] }), verified)).toBe(false);
+        expect(await guardianDocs()).toBe(0);
+      });
+    });
   });
 
   describe("consent record", () => {

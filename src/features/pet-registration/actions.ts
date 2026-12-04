@@ -4,13 +4,16 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
 import { parseConsent } from "@/features/legal/consent";
-import { savePetImage, SaveImageException } from "@/lib/blobs";
+import { checkPetImage, savePetImage, SaveImageException } from "@/lib/blobs";
+import { DEFAULT_LOCALE, normalizeLocale } from "@/lib/i18n";
 import { PetRepositoryFactory } from "@/lib/repository";
 import { tomorrowUtcIso, validateBirthdateIso } from "@/lib/utils/birthdate";
 import { isValidEmail } from "@/lib/utils/email";
 import { isHashId } from "@/lib/utils/ids";
 import { tagPath } from "@/lib/utils/routes";
 import { clientIp, createRateLimiter } from "@/lib/utils/rate-limit";
+import { checkEmailCode, sendEmailCode, type SendCodeError } from "./email-code";
+import { CODE_FIELD, CONFIRM_SHARED_FIELD } from "./email-code-format";
 import { readString } from "./form-data";
 import { parsePetDetails } from "./parse-details";
 import { parsePhones } from "./parse-phones";
@@ -35,10 +38,56 @@ async function callerIp(): Promise<string | null> {
   }
 }
 
-export type SubmitState = {
-  status: "idle" | "success" | "error";
-  message?: string;
-};
+export type SubmitState =
+  | { status: "idle" | "success" | "error"; message?: string }
+  /**
+   * Nothing was saved: publishing would also change `otherPets` pages that
+   * share `email`'s guardian, and the visitor has to agree to that first.
+   */
+  | { status: "confirm_shared"; email: string; otherPets: number };
+
+export type RequestCodeResult =
+  | { ok: true }
+  | { ok: false; error: SendCodeError | "invalid_email" | "tag_unavailable" };
+
+/** Whether `hashId` is a tag still waiting for its pet. It comes from the client: check the shape too. */
+async function isAwaitingRegistration(hashId: unknown): Promise<boolean> {
+  if (typeof hashId !== "string" || !isHashId(hashId)) return false;
+  return (await PetRepositoryFactory.getInstance().getPetEntry(hashId)).status === "reserved";
+}
+
+/**
+ * E-mails a confirmation code to the address typed for the primary guardian.
+ * Only for a reserved tag, and within the limits kept in the database.
+ */
+export async function requestEmailCode(
+  hashId: string,
+  email: string,
+  locale: string,
+): Promise<RequestCodeResult> {
+  const address = typeof email === "string" ? email.trim() : "";
+  if (!isValidEmail(address)) return { ok: false, error: "invalid_email" };
+  if (!(await isAwaitingRegistration(hashId))) return { ok: false, error: "tag_unavailable" };
+
+  return sendEmailCode({
+    tagId: hashId,
+    email: address,
+    // Callers with no address to go by share one allowance.
+    ip: (await callerIp()) ?? "unknown",
+    locale: (typeof locale === "string" && normalizeLocale(locale)) || DEFAULT_LOCALE,
+  });
+}
+
+/** The error state for a picture the storage layer refused; anything else is rethrown. */
+function pictureError(err: unknown): SubmitState {
+  if (!(err instanceof SaveImageException)) throw err;
+  const map: Record<string, string> = {
+    empty: "invalid_picture",
+    invalid_type: "invalid_picture_type",
+    too_large: "invalid_picture_size",
+  };
+  return { status: "error", message: map[err.code] ?? "invalid_picture" };
+}
 
 type GuardianResult =
   | { ok: true; guardian: Guardian }
@@ -141,27 +190,35 @@ export async function submitPet(
   // The tag id arrives from the client, like everything else in a server action:
   // check its shape, then that it is still waiting to be registered. Both come
   // before the picture, which is stored under the id and would overwrite it.
-  if (typeof hashId !== "string" || !isHashId(hashId)) {
+  if (!(await isAwaitingRegistration(hashId))) {
     return { status: "error", message: "tag_unavailable" };
   }
+
+  // A picture that would be refused is reported before the code is looked at.
+  try {
+    await checkPetImage(hashId, pictureField);
+  } catch (err) {
+    return pictureError(err);
+  }
+
+  // Only a confirmed address may reach the guardian other pets share.
+  const email = guardians[0].email as string;
+  const code = readString(form, CODE_FIELD);
+  if (!code) return { status: "error", message: "code_required" };
+  const verification = await checkEmailCode({ tagId: hashId, email, code });
+  if (!verification.ok) return { status: "error", message: verification.error };
+
   const repository = PetRepositoryFactory.getInstance();
-  if ((await repository.getPetEntry(hashId)).status !== "reserved") {
-    return { status: "error", message: "tag_unavailable" };
+  const otherPets = await repository.countPetsAffectedBy(guardians[0]);
+  if (otherPets > 0 && readString(form, CONFIRM_SHARED_FIELD) !== email) {
+    return { status: "confirm_shared", email, otherPets };
   }
 
   let pictureUrl: string;
   try {
     pictureUrl = await savePetImage(hashId, pictureField);
   } catch (err) {
-    if (err instanceof SaveImageException) {
-      const map: Record<string, string> = {
-        empty: "invalid_picture",
-        invalid_type: "invalid_picture_type",
-        too_large: "invalid_picture_size",
-      };
-      return { status: "error", message: map[err.code] ?? "invalid_picture" };
-    }
-    throw err;
+    return pictureError(err);
   }
 
   const pet: Pet = {
@@ -179,8 +236,11 @@ export async function submitPet(
     guardians,
   };
 
+  // Single use: of two submissions carrying the same code, one goes on.
+  if (!(await verification.consume())) return { status: "error", message: "code_expired" };
+
   // Checked again, atomically: another submission may have taken the tag meanwhile.
-  if (!(await repository.registerPet(hashId, pet))) {
+  if (!(await repository.registerPet(hashId, pet, { verifiedEmail: email }))) {
     return { status: "error", message: "tag_unavailable" };
   }
   revalidatePath(tagPath(hashId));

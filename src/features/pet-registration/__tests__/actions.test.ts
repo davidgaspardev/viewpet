@@ -3,12 +3,16 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { EmailProviderFactory } from "@/lib/email";
+import { LocalEmailProvider } from "@/lib/email/local";
 import { PetRepositoryFactory } from "@/lib/repository";
 import { LocalPetRepository } from "@/lib/repository/local";
 import { StorageProviderFactory } from "@/lib/storage/factory";
 import { LocalStorageProvider } from "@/lib/storage/local";
+import { VerificationStoreFactory } from "@/lib/verification";
+import { LocalVerificationStore } from "@/lib/verification/local";
 
-import { submitPet } from "../actions";
+import { requestEmailCode, submitPet } from "../actions";
 
 // Outside a Next request there is no cache to revalidate.
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
@@ -18,6 +22,7 @@ const TAG = "38q9uymz5c43";
 // Every test gets a throwaway database and upload folder, with `TAG` reserved.
 let dir: string;
 let repository: LocalPetRepository;
+let mail: LocalEmailProvider;
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "viewpet-actions-"));
@@ -26,6 +31,11 @@ beforeEach(async () => {
   spyOn(PetRepositoryFactory, "getInstance").mockReturnValue(repository);
   spyOn(StorageProviderFactory, "getInstance").mockReturnValue(
     new LocalStorageProvider(join(dir, "uploads"), "/uploads"),
+  );
+  mail = new LocalEmailProvider(() => {});
+  spyOn(EmailProviderFactory, "getInstance").mockReturnValue(mail);
+  spyOn(VerificationStoreFactory, "getInstance").mockReturnValue(
+    new LocalVerificationStore(join(dir, "verification.json")),
   );
 });
 
@@ -77,16 +87,24 @@ function saveableForm(overrides: Record<string, string> = {}): FormData {
   return form;
 }
 
+/** The same, with the primary guardian's e-mail confirmed. */
+async function confirmedForm(overrides: Record<string, string> = {}): Promise<FormData> {
+  const form = saveableForm(overrides);
+  await requestEmailCode(TAG, form.get("g0_email") as string, "pt-BR");
+  form.set("email_code", mail.sent.at(-1)!.text.match(/\b\d{6}\b/)![0]);
+  return form;
+}
+
 describe("submitPet tag availability", () => {
   const unavailable = { status: "error" as const, message: "tag_unavailable" };
 
   test("a reserved tag is registered", async () => {
-    expect(await submit(saveableForm())).toEqual({ status: "success" });
+    expect(await submit(await confirmedForm())).toEqual({ status: "success" });
     expect((await repository.getPetEntry(TAG)).status).toBe("active");
   });
 
   test("a registered tag cannot be registered again: data and picture stay", async () => {
-    await submit(saveableForm());
+    await submit(await confirmedForm());
     const before = await repository.getPetEntry(TAG);
     const uploads = readdirSync(join(dir, "uploads"));
     const again = saveableForm({ name: "Outro", g0_email: "outro@example.com" });
