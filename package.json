@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "next lint",
     "test": "bun test",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "reserve": "bun run scripts/reserve.ts",
     "qr-logo": "bun run scripts/build-qr-logo.ts",
     "seed": "bun run scripts/seed.ts",
@@ -19,7 +19,7 @@
     "setup:localstack": "bun run scripts/setup-localstack.ts"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1044.0",
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@opentelemetry/api": "^1.9.0",
     "@opentelemetry/api-logs": "^0.223.2",
     "@opentelemetry/instrumentation": "^0.223.2",
@@ -33,8 +33,8 @@
     "@vercel/otel": "^2.3.0",
     "@vercel/speed-insights": "^2.1.0",
     "mongodb": "^7.2.0",
-    "nanoid": "5.1.9",
-    "next": "15.1.12",
+    "nanoid": "5.1.16",
+    "next": "15.5.29",
     "qrcode": "^1.5.4",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
@@ -49,13 +49,16 @@
     "@types/three": "^0.184.1",
     "@typescript-eslint/eslint-plugin": "^8.59.3",
     "@typescript-eslint/parser": "^8.59.3",
-    "autoprefixer": "10.4.20",
+    "autoprefixer": "10.7.1",
     "bun-types": "1.1.45",
     "eslint": "8",
-    "eslint-config-next": "15",
+    "eslint-config-next": "15.5.29",
     "mongodb-memory-server": "^11.1.0",
-    "postcss": "8.5.1",
+    "postcss": "8.5.34",
     "tailwindcss": "3.4.17",
     "typescript": "5.7.3"
+  },
+  "overrides": {
+    "postcss": "$postcss"
   }
 }
