@@ -29,6 +29,8 @@ import {
   SaveImageException,
 } from "./storage";
 import type { SaveImageError } from "./storage";
+import { validateImageUpload } from "./storage/interface";
+import { detectImageMime, IMAGE_SIGNATURE_BYTES } from "./utils/image-type";
 
 // Re-export types and constants for backward compatibility
 export { SUPPORTED_IMAGE_MIMES, MAX_IMAGE_BYTES, SaveImageException };
@@ -45,6 +47,15 @@ export async function savePetImage(
   hashId: string,
   file: File,
 ): Promise<string> {
+  validateImageUpload(hashId, file);
+
+  // The declared type is the client's word: go by the content, and store the
+  // file under the type it really is.
+  const head = new Uint8Array(await file.slice(0, IMAGE_SIGNATURE_BYTES).arrayBuffer());
+  const mime = detectImageMime(head);
+  if (!mime) throw new SaveImageException("invalid_type");
+  const verified = mime === file.type ? file : new File([file], file.name, { type: mime });
+
   const provider = StorageProviderFactory.getInstance();
-  return provider.saveImage(hashId, file);
+  return provider.saveImage(hashId, verified);
 }

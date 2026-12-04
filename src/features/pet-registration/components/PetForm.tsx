@@ -171,6 +171,7 @@ function PetFormBody({ hashId, locale }: PetFormProps) {
 
   // Server error code → text; anything else (`missing_fields`) is the generic one.
   const errorTexts: Record<string, string> = {
+    too_many_requests: dict.errorTooMany,
     invalid_picture: dict.errorPicture,
     invalid_picture_type: dict.errorPictureType,
     invalid_picture_size: dict.errorPictureSize,

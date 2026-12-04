@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 
 import { parseConsent } from "@/features/legal/consent";
 import { savePetImage, SaveImageException } from "@/lib/blobs";
@@ -8,6 +9,7 @@ import { PetRepositoryFactory } from "@/lib/repository";
 import { tomorrowUtcIso, validateBirthdateIso } from "@/lib/utils/birthdate";
 import { isValidEmail } from "@/lib/utils/email";
 import { tagPath } from "@/lib/utils/routes";
+import { clientIp, createRateLimiter } from "@/lib/utils/rate-limit";
 import { readString } from "./form-data";
 import { parsePetDetails } from "./parse-details";
 import { parsePhones } from "./parse-phones";
@@ -20,6 +22,17 @@ const SOCIAL_PLATFORMS: SocialPlatform[] = [
   "facebook",
   "tiktok",
 ];
+
+/** Submissions one address may send in a window; generous, to leave room for fixing typos. */
+const submissions = createRateLimiter({ limit: 30, windowMs: 10 * 60 * 1000 });
+
+async function callerIp(): Promise<string | null> {
+  try {
+    return clientIp(await headers());
+  } catch {
+    return null; // called outside a request (tests): nobody to count
+  }
+}
 
 export type SubmitState = {
   status: "idle" | "success" | "error";
@@ -74,6 +87,12 @@ export async function submitPet(
   // Without the tutor's agreement nothing is processed: not even the picture is saved.
   const consent = parseConsent(form);
   if (!consent) return { status: "error", message: "consent_required" };
+
+  const ip = await callerIp();
+  if (ip) {
+    if (submissions.isBlocked(ip)) return { status: "error", message: "too_many_requests" };
+    submissions.hit(ip);
+  }
 
   const name = readString(form, "name");
   const birthdate = readString(form, "birthdate");
