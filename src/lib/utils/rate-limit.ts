@@ -9,6 +9,8 @@
 export type RateLimiter = {
   isBlocked(key: string): boolean;
   hit(key: string): void;
+  /** Takes one hit back, for an attempt that turned out to be legitimate. */
+  refund(key: string): void;
   clear(): void;
 };
 
@@ -41,6 +43,10 @@ export function createRateLimiter({ limit, windowMs, maxKeys = 10_000, now = Dat
       // A Map iterates in insertion order, so the first key is the oldest window.
       if (windows.size >= maxKeys) windows.delete(windows.keys().next().value as string);
       windows.set(key, { count: 1, resetAt: now() + windowMs });
+    },
+    refund(key) {
+      const window = current(key);
+      if (window && window.count > 0) window.count -= 1;
     },
     clear: () => windows.clear(),
   };

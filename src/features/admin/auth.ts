@@ -77,8 +77,13 @@ export async function checkAdminAccess(headers: Pick<Headers, "get">): Promise<A
   if (!authorization || !process.env.ADMIN_PASSWORD) return "denied";
 
   const ip = clientIp(headers);
-  if (ip && failedAttempts.isBlocked(ip)) return "limited";
-  if (await isAdminAuthorized(authorization)) return "granted";
-  if (ip) failedAttempts.hit(ip);
-  return "denied";
+  if (ip) {
+    if (failedAttempts.isBlocked(ip)) return "limited";
+    // Counted before the (async) check, so parallel guesses can't all get in
+    // ahead of the count; a right password gives the attempt back.
+    failedAttempts.hit(ip);
+  }
+  if (!(await isAdminAuthorized(authorization))) return "denied";
+  if (ip) failedAttempts.refund(ip);
+  return "granted";
 }

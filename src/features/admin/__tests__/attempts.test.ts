@@ -34,6 +34,20 @@ describe("failed admin attempts", () => {
     expect((await guardAdmin(request("2.2.2.2", "s3cret"))).headers.get("x-middleware-next")).toBe("1");
   });
 
+  test("guesses sent in parallel are limited too", async () => {
+    const responses = await Promise.all(
+      Array.from({ length: MAX_FAILED_ATTEMPTS * 3 }, () => guardAdmin(request("4.4.4.4", "nope"))),
+    );
+    expect(responses.filter((r) => r.status === 401)).toHaveLength(MAX_FAILED_ATTEMPTS);
+    expect(responses.filter((r) => r.status === 429)).toHaveLength(MAX_FAILED_ATTEMPTS * 2);
+  });
+
+  test("the right password never uses up attempts", async () => {
+    for (let i = 0; i <= MAX_FAILED_ATTEMPTS; i++) {
+      expect((await guardAdmin(request("5.5.5.5", "s3cret"))).status).toBe(200);
+    }
+  });
+
   test("asking for the prompt (no credentials) is not counted", async () => {
     for (let i = 0; i <= MAX_FAILED_ATTEMPTS; i++) await guardAdmin(request("3.3.3.3"));
     expect((await guardAdmin(request("3.3.3.3", "s3cret"))).headers.get("x-middleware-next")).toBe("1");
