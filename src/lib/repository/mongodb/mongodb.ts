@@ -39,7 +39,8 @@
  * Reads of `/tag/<hashId>` use $lookup to assemble the full Pet in a single
  * round-trip. `setPet` (seed/admin) dedups guardians by `email`, so a couple
  * with two pets shares one Guardian document. `registerPet` (public form) never
- * does: it stores `contactEmail` on new documents owned by that pet alone. The current open lost event (if any) is
+ * does: it stores `contactEmail` on new documents owned by that pet alone.
+ * The current open lost event (if any) is
  * looked up by `(petId, endedAt: null)` and exposed as `pet.lostEvent`. Past
  * resolved events stay in the collection as history.
  *
