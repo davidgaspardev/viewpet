@@ -680,6 +680,18 @@ describe("Storage Provider Abstraction", () => {
       expect(url).toMatch(new RegExp(`/${TEST_HASH_ID}\\.png$`));
     });
 
+    test("savePetImage goes by the content, not the declared type", async () => {
+      const { savePetImage } = await import("../blobs");
+      process.env.STORAGE_PROVIDER = "local";
+      StorageProviderFactory.reset();
+
+      const html = new File(["<html></html>"], "x.png", { type: "image/png" });
+      await expect(savePetImage(TEST_HASH_ID, html)).rejects.toMatchObject({ code: "invalid_type" });
+
+      const gif = new File(["GIF89a......"], "x.png", { type: "image/png" });
+      expect(await savePetImage(TEST_HASH_ID, gif)).toMatch(new RegExp(`/${TEST_HASH_ID}\\.gif$`));
+    });
+
     test("savePetImage re-exports SUPPORTED_IMAGE_MIMES", async () => {
       const blobs = await import("../blobs");
       expect(blobs.SUPPORTED_IMAGE_MIMES).toBeDefined();
