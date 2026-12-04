@@ -42,7 +42,7 @@
     "three-bvh-csg": "^0.0.18"
   },
   "devDependencies": {
-    "@types/node": "22.10.5",
+    "@types/node": "26.6.11",
     "@types/qrcode": "^1.5.6",
     "@types/react": "19.0.7",
     "@types/react-dom": "19.0.3",
