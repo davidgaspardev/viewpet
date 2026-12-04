@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { PetRepositoryFactory, type PetEntrySummaryItem } from "@/lib/repository";
 import { generateHashId } from "@/lib/utils/ids";
 
-import { isAdminAuthorized } from "./auth";
+import { checkAdminAccess } from "./auth";
 import { reserveFreshId } from "./reserve";
 
 export type ReserveIdResult =
@@ -20,7 +20,7 @@ export type ReserveIdResult =
 export async function reserveId(): Promise<ReserveIdResult> {
   // The middleware already guards /admin; re-check here since server actions
   // are plain POST endpoints.
-  if (!(await isAdminAuthorized((await headers()).get("authorization")))) {
+  if ((await checkAdminAccess(await headers())) !== "granted") {
     return { status: "error", message: "unauthorized" };
   }
 

@@ -1,17 +1,12 @@
 import type { NextConfig } from "next";
 
+import { imageRemotePatterns } from "./src/lib/utils/image-hosts";
+
 const nextConfig: NextConfig = {
   images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "bestforpet.com.au",
-      },
-      {
-        protocol: "https",
-        hostname: "**",
-      },
-    ],
+    // Only the storage the app writes to (plus the sample data). Read at build
+    // time: changing these variables needs a new build.
+    remotePatterns: imageRemotePatterns(process.env),
   },
   async headers() {
     return [

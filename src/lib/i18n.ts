@@ -143,6 +143,7 @@ type Dictionary = {
   petAgeMonths: string;
   petAgeHint: string;
   petAgeEcho: (approxBirth: string) => string;
+  errorTooMany: string;
   errorAgeInvalid: string;
   errorAgeTooYoung: string;
   errorAgeTooOld: string;
@@ -314,6 +315,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     petAgeMonths: "Meses",
     petAgeHint: "Ex.: 2 anos e 4 meses, ou só 33 meses.",
     petAgeEcho: (approxBirth) => `Vamos registrar o nascimento por volta de ${approxBirth}.`,
+    errorTooMany: "Muitas tentativas em pouco tempo. Aguarde alguns minutos.",
     errorAgeInvalid: "Idade inválida.",
     errorAgeTooYoung: "Informe pelo menos 1 mês de vida. Para filhotes mais novos, use a data.",
     errorAgeTooOld: "Essa idade é alta demais. Confira os valores.",
@@ -488,6 +490,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     petAgeMonths: "Months",
     petAgeHint: "E.g. 2 years and 4 months, or just 33 months.",
     petAgeEcho: (approxBirth) => `We'll record the birth as around ${approxBirth}.`,
+    errorTooMany: "Too many attempts in a short time. Wait a few minutes.",
     errorAgeInvalid: "Invalid age.",
     errorAgeTooYoung: "Enter at least 1 month. For younger pets, use the date.",
     errorAgeTooOld: "That age is too high. Check the values.",

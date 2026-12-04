@@ -88,6 +88,7 @@ Modelo em `.env.example`.
 | `MONGODB_URI` | `mongodb://localhost:27017/viewpet` | Conexão do provider `mongodb`. |
 | `STORAGE_PROVIDER` | `local` | `local`, `s3` ou `r2`. Ver [Armazenamento de imagens](#armazenamento-de-imagens). |
 | `ADMIN_PASSWORD` | — | Senha do `/admin` (Basic auth). Sem ela, `/admin` responde `503`. |
+| `IMAGE_HOSTS` | — | Hosts extras de fotos para o otimizador de imagens, separados por vírgula. Lida no build. Ver [Pré-visualização de links](#pré-visualização-de-links-open-graph). |
 | `SITE_URL` | origem da requisição | Site principal: destino do redirect, base da URL do QR, `metadataBase` do Open Graph e `canonical` da home. **Defina em produção.** |
 | `QR_BASE_URL` | — | Host curto que vai no QR e redireciona. Exige `SITE_URL`. Ver [Host curto](#host-curto-do-qr-qrviewpetinfo). |
 | `DEMO_TAG_ID` | — | Pet de exemplo dos botões da home. Ver [Home](#home-marketing). |
@@ -152,7 +153,16 @@ Alternativa visual ao CLI: lista todos os IDs do banco com o status de cada um (
 
 - **Acesso:** HTTP Basic auth com a senha de `ADMIN_PASSWORD` (qualquer usuário).
 - **QR Code:** renderizado no browser a partir do ID (não é guardado em lugar nenhum), então qualquer ID existente pode ter o QR visto e baixado de novo. Pontos circulares, finders em anéis concêntricos, logo ViewPet no centro (correção de erro nível H). Download em SVG.
-- **Segurança:** Basic auth trafega a senha em texto claro, então sirva só via HTTPS. Não há rate limit na aplicação: use uma senha longa e limite tentativas no proxy/CDN.
+- **Segurança:** Basic auth trafega a senha em texto claro, então sirva só via HTTPS. Use uma senha longa. Ver [Limites de tentativas](#limites-de-tentativas).
+
+### Limites de tentativas
+
+| O quê | Limite por IP | Resposta |
+|-------|---------------|----------|
+| Senha errada no `/admin` | 10 em 15 min; depois disso até a senha certa é recusada | `429` |
+| Envios do formulário de cadastro | 30 em 10 min | mensagem no formulário |
+
+A contagem fica **em memória, por instância**: na Vercel cada instância conta sozinha e um reinício zera tudo. Isso atrasa um cliente insistente, mas não é um limite rígido. Para isso, crie regras no **Vercel Firewall** (projeto → *Firewall* → *Rules*) com ação *Rate Limit* por IP, para o caminho `/admin` e para requisições `POST`. O IP vem de `x-real-ip` / `x-forwarded-for`, que a Vercel preenche; em outro host, o proxy da frente precisa sobrescrevê-los.
 
 ### Host curto do QR (`qr.viewpet.info`)
 
@@ -190,7 +200,7 @@ Quando alguém cola `/tag/<id>` no WhatsApp, Telegram, iMessage ou Slack, o app 
 - **Foto pequena de propósito:** uploads podem ter vários MB e os apps de mensagem costumam descartar imagens grandes no preview (o número citado pro WhatsApp é ~300 KB; confirme num aparelho real). Um JPEG de 128 KB vira ~33 KB. Fotos enviadas como PNG continuam PNG (o otimizador só converte pra WebP quando o cliente aceita), então podem ficar maiores.
 - **URL absoluta:** a imagem é um caminho relativo e o Open Graph exige URL absoluta, então a página define o `metadataBase` a partir de `SITE_URL`. Se ela não estiver definida (ou for inválida), usa a origem da própria requisição, que vem dos cabeçalhos `Host`/`X-Forwarded-Host` (hosts malformados são rejeitados, nunca derrubam a página). Esses cabeçalhos só valem o que o proxy na frente garante, então **defina `SITE_URL` em produção**.
 - **Privacidade:** só o nome e a foto do pet aparecem. Nada do tutor (nome, telefone, e-mail). Tags desconhecidas ou só reservadas mostram um preview genérico (texto traduzido, sem dados de pet e sem imagem). Pet sem foto usa o cartão `summary`, sem imagem.
-- **Proxy de imagens:** o otimizador do Next só busca hosts permitidos em `images.remotePatterns` (`next.config.ts`), que hoje inclui um curinga `**` sobre https; ou seja, `/_next/image` também funciona pra imagens de qualquer outro site. Restringir isso aos hosts de storage de verdade (S3/R2/CloudFront) é uma mudança à parte, porque afeta as outras imagens do app; ao fazê-la, mantenha os hosts de onde vêm as fotos dos pets, senão os previews quebram em silêncio.
+- **Proxy de imagens:** o otimizador do Next só busca os hosts de `images.remotePatterns`, montados por `src/lib/utils/image-hosts.ts` a partir das variáveis de storage (`R2_ACCESS_SUBDOMAIN`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_S3_PUBLIC_URL`, `AWS_S3_BUCKET` + `AWS_REGION`), mais os hosts dos pets de exemplo e os de `IMAGE_HOSTS`. A lista é lida **no build**. Se alguma foto já salva estiver em outro host (um bucket ou domínio antigo), coloque-o em `IMAGE_HOSTS`, senão a foto quebra.
 - **`noindex` continua:** buscadores ficam de fora, mas os apps de mensagem ignoram essa regra, então os previews funcionam.
 - **Cache:** os apps guardam o preview por muito tempo e por URL. Hoje a foto só é definida no cadastro, então não há o que invalidar; se um dia ela puder ser trocada, a URL da imagem precisa mudar junto (por exemplo com um `?m=<timestamp>`).
 - **Ainda não existe:** imagem de marca gerada (`next/og`), preview específico de pet perdido e uma imagem estática de marca para o preview genérico.
