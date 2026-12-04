@@ -61,3 +61,24 @@ export function clientIp(headers: Pick<Headers, "get">): string | null {
   const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   return headers.get("x-real-ip")?.trim() || forwarded || null;
 }
+
+/**
+ * What one caller is counted as: an IPv4 address as it is, an IPv6 one by its
+ * /64, the block a single connection is usually handed (counting each address
+ * would let one machine rotate through them).
+ */
+export function ipBucket(ip: string): string {
+  const address = ip.toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(address);
+  if (mapped) return mapped[1];
+  if (!address.includes(":")) return address;
+
+  const [head, tail] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(":") : [];
+    while (groups.length + rest.length < 8) groups.push("0");
+    groups.push(...rest);
+  }
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
