@@ -180,6 +180,7 @@ function PetFormBody({ hashId, locale }: PetFormProps) {
     invalid_phone_channels: dict.errorPhoneChannels,
     invalid_email: dict.errorEmail,
     consent_required: dict.errorConsent,
+    tag_unavailable: dict.errorTagUnavailable,
   };
   const errorMessage =
     state.status === "error" ? (errorTexts[state.message ?? ""] ?? dict.errorMissing) : null;

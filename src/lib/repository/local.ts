@@ -52,6 +52,15 @@ export class LocalPetRepository implements Seedable {
     return { status: value.status, pet: value };
   }
 
+  async registerPet(hashId: string, pet: Pet): Promise<boolean> {
+    // Read, check and write with no `await` in between: atomic within this process.
+    const data = this.read();
+    if (!(hashId in data) || data[hashId] !== null) return false;
+    data[hashId] = pet;
+    this.write(data);
+    return true;
+  }
+
   async setPet(hashId: string, pet: Pet): Promise<void> {
     const data = this.read();
     data[hashId] = pet;

@@ -149,6 +149,7 @@ type Dictionary = {
   errorPhone: string;
   errorPhoneChannels: string;
   errorEmail: string;
+  errorTagUnavailable: string;
   errorDetails: string;
   errorWeight: (max: number) => string;
   errorConsent: string;
@@ -319,6 +320,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     errorDetails: "Confira raça, peso, alergias e sobre — algum valor está inválido ou longo demais.",
     errorWeight: (max) => `Peso inválido. Digite em quilos, até ${max}. Ex.: 4,5.`,
     errorConsent: "Marque as duas caixas de aceite para publicar a página.",
+    errorTagUnavailable: "Esta tag não está disponível para cadastro. Recarregue a página.",
     consentLegend: "Termos e autorização",
     consentTerms: {
       before: "Li e aceito os ",
@@ -492,6 +494,7 @@ const dictionaries: Record<Locale, Dictionary> = {
     errorDetails: "Check breed, weight, allergies and about — a value is invalid or too long.",
     errorWeight: (max) => `Invalid weight. Enter it in kilograms, up to ${max}. E.g. 4.5.`,
     errorConsent: "Tick both boxes to publish the page.",
+    errorTagUnavailable: "This tag isn't available for registration. Reload the page.",
     consentLegend: "Terms and authorization",
     consentTerms: {
       before: "I have read and accept the ",
