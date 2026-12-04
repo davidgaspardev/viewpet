@@ -17,7 +17,10 @@ export function SharedUpdateNotice({ email, otherPets, locale }: SharedUpdateNot
   const ref = useRef<HTMLDivElement>(null);
 
   // It appears in answer to "publish": make sure it is on screen.
-  useEffect(() => ref.current?.scrollIntoView({ block: "nearest" }), []);
+  useEffect(() => {
+    // A block body: newer browsers return a promise here, which an effect must not.
+    ref.current?.scrollIntoView({ block: "nearest" });
+  }, []);
 
   return (
     <div ref={ref} role="alert" className="mx-auto mt-6 max-w-2xl rounded-card border border-amber-500 bg-amber-50 px-4 py-4 text-left text-sm text-ink">
