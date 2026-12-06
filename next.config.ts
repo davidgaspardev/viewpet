@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 import { imageRemotePatterns } from "./src/lib/utils/image-hosts";
 
 const nextConfig: NextConfig = {
+  webpack: (config) => {
+    config.experiments = { ...config.experiments, asyncWebAssembly: true };
+    return config;
+  },
   images: {
     // Only the storage the app writes to (plus the sample data). Read at build
     // time: changing these variables needs a new build.
