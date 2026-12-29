@@ -25,7 +25,17 @@ export type PetDoc = {
 export type GuardianDoc = {
   _id: ObjectId;
   name: string;
+  /**
+   * Shared key: one document per e-mail. Written by `setPet` (seed/admin) and
+   * by a public registration only for the primary guardian's confirmed address.
+   */
   email?: string;
+  /**
+   * An e-mail nobody proved they own (a public registration's other guardians).
+   * Such a document belongs to that one pet: it is outside the unique index on
+   * `email`, so a visitor can never match, and rewrite, someone else's contact.
+   */
+  contactEmail?: string;
   phones: Guardian["phones"];
   social: Guardian["social"];
   createdAt: Date;

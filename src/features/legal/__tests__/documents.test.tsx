@@ -91,6 +91,14 @@ describe("the privacy policy", () => {
     }
   });
 
+  test("names the e-mail provider and says what the confirmation keeps", () => {
+    const sharing = privacyDocument(CONTACT).sections.find((s) => s.id === "compartilhamento")?.items?.join(" ");
+    expect(sharing).toContain("Resend");
+    for (const needle of ["código", "endereço IP", "10 minutos", "Estados Unidos"]) {
+      expect(text).toContain(needle);
+    }
+  });
+
   test("lists all nine rights of art. 18", () => {
     const rights = privacyDocument(CONTACT).sections.find((s) => s.id === "direitos")?.items;
     expect(rights).toHaveLength(9);

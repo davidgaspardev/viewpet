@@ -9,6 +9,7 @@ import { AllergiesField } from "../components/AllergiesField";
 import { FormIntro } from "../components/FormIntro";
 import { PetForm } from "../components/PetForm";
 import { PhoneFields } from "../components/PhoneFields";
+import { SharedUpdateNotice } from "../components/SharedUpdateNotice";
 import { SuggestInput } from "../components/SuggestInput";
 
 /** The markup renders `'` as `&#x27;` and so on; compare against the text the user reads. */
@@ -316,6 +317,62 @@ describe("guardian e-mail", () => {
       expect(email("g0_email")).toContain("required");
       // The second guardian's card only exists once "add guardian" is pressed, so only the first renders here.
       expect(email("g1_email")).toBeUndefined();
+    }
+  });
+});
+
+describe("e-mail confirmation", () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    test(`${locale}: a button asks for the code, and the code is required to publish`, () => {
+      const dict = getDictionary(locale);
+      const html = decode(renderToStaticMarkup(<PetForm hashId="38q9uymz5c43" locale={locale} />));
+      expect(html).toMatch(new RegExp(`<button type="button"[^>]*>${dict.codeSend}</button>`));
+      const code = (html.match(/<input\b[^>]*>/g) ?? []).find((tag) => tag.includes('name="email_code"'));
+      expect(code).toContain("required");
+      expect(code).toContain('autoComplete="one-time-code"');
+      expect(html).toContain(dict.codeHint);
+      expect(html).toContain(dict.codePrivacyNote);
+      // Nothing to agree to until the server says other pets would change.
+      expect(html).not.toContain('name="confirm_shared_update"');
+    });
+
+    test(`${locale}: the warning about other pets needs a tick tied to that address`, () => {
+      const dict = getDictionary(locale);
+      const html = decode(
+        renderToStaticMarkup(<SharedUpdateNotice email="maria@example.com" otherPets={2} locale={locale} />),
+      );
+      expect(html).toContain(dict.sharedUpdateBody(2));
+      const box = html.match(/<input\b[^>]*name="confirm_shared_update"[^>]*>/)![0];
+      expect(box).toContain('value="maria@example.com"');
+      expect(box).toContain("required");
+      expect(box).not.toMatch(/\bchecked\b/);
+    });
+  }
+
+  test("every message exists and differs between the languages", () => {
+    const pt = getDictionary("pt-BR");
+    const en = getDictionary("en-US");
+    for (const key of [
+      "codeSend",
+      "codeLabel",
+      "codeHint",
+      "errorCodeRequired",
+      "errorCodeWrong",
+      "errorCodeExpired",
+      "errorCodeLocked",
+      "errorCodeCooldown",
+      "errorTooManyCodes",
+      "errorVerificationUnavailable",
+      "sharedUpdateTitle",
+      "sharedUpdateAccept",
+      "codeMailSubject",
+    ] as const) {
+      expect(pt[key].trim()).not.toBe("");
+      expect(pt[key]).not.toBe(en[key]);
+    }
+    for (const dict of [pt, en]) {
+      expect(dict.codeMailBody("123456", 10)).toContain("123456");
+      expect(dict.sharedUpdateBody(3)).toContain("3");
     }
   });
 });

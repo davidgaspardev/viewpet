@@ -44,7 +44,8 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         title: "Quais dados tratamos",
         items: [
           "Dados do pet: nome, foto, data de nascimento, sexo, raça e, se você preencher, alergias e um texto livre sobre o pet.",
-          "Dados dos tutores (até dois por pet): nome, até três números de celular por tutor com as formas de contato que você aceita (chamada, WhatsApp ou Telegram) e, se você preencher, e-mail e perfis em redes sociais (Instagram, X, Facebook, TikTok).",
+          "Dados dos tutores (até dois por pet): nome, até três números de celular por tutor com as formas de contato que você aceita (chamada, WhatsApp ou Telegram), o e-mail (obrigatório para o tutor principal) e, se você preencher, perfis em redes sociais (Instagram, X, Facebook, TikTok).",
+          "Confirmação do e-mail: para confirmar que o e-mail do tutor principal é seu, enviamos um código a ele. Guardamos só versões embaralhadas (hash com chave secreta) do código, pelo prazo de validade dele, e do e-mail e do endereço IP de quem pediu, para limitar quantos códigos podem ser pedidos.",
           "O registro do seu aceite: a data e a hora do cadastro e as versões dos Termos de Uso e desta política que você viu.",
           "Dados técnicos: um cookie de 60 segundos (veja a seção Cookies) e os registros de acesso (endereço IP, data e hora, navegador) que o provedor de hospedagem mantém para segurança e funcionamento.",
           "Dados de uso do site: as páginas visitadas, métricas de desempenho e o registro técnico das requisições ao servidor, como rota, resposta e tempo (veja a seção Medição de uso do site). O endereço dessas páginas é registrado sem o código do pet e sem o que vem depois do “?”, com exceção dos parâmetros de campanha (utm_).",
@@ -58,6 +59,8 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         title: "Para que usamos os dados e em que base legal",
         items: [
           "Criar e manter a página pública do pet, para que quem o encontre consiga falar com o tutor. Bases legais: execução do serviço que você pediu (art. 7º, V) e o seu consentimento para publicar os dados de contato (art. 7º, I).",
+          "Enviar o código que confirma o seu e-mail, antes de publicar e antes de reaproveitar ou atualizar o contato que você já usa em outro pet. Base legal: execução do serviço que você pediu (art. 7º, V).",
+          "Impedir que o formulário seja usado para enviar mensagens indesejadas, limitando os pedidos de código por e-mail e por endereço IP. Base legal: legítimo interesse (art. 7º, IX).",
           "Guardar a prova do seu aceite, porque cabe a nós demonstrar que o consentimento foi dado (art. 8º, §2º). Bases legais: cumprimento de obrigação legal e exercício regular de direitos (art. 7º, II e VI).",
           "Manter o serviço seguro e funcionando, por exemplo com registros de acesso e prevenção de abuso. Bases legais: legítimo interesse (art. 7º, IX) e, quando houver, obrigação legal (art. 7º, II).",
           "Saber quantas pessoas visitam o site e se ele carrega rápido, com estatísticas agregadas (veja Medição de uso do site). Base legal: legítimo interesse (art. 7º, IX).",
@@ -70,7 +73,8 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         id: "publico",
         title: "O que fica público",
         items: [
-          "A página do pet é pública: qualquer pessoa com o QR Code ou o link a abre, sem cadastro. Tudo o que você preenche aparece nela, inclusive os dados dos tutores.",
+          "A página do pet é pública: qualquer pessoa com o QR Code ou o link a abre, sem cadastro. Tudo o que você preenche aparece nela, inclusive os dados dos tutores. O código de confirmação não aparece.",
+          "Se você cadastrar outro pet com o mesmo e-mail confirmado, o contato do tutor principal passa a ser um só para esses pets: o nome, os celulares e as redes sociais informados no cadastro mais recente substituem os que aparecem nas outras páginas. Quando isso muda alguma página, a tela avisa e pede a sua confirmação antes.",
           "Na tela, os números de celular aparecem parcialmente ocultos, mas os botões de ligar e de abrir o WhatsApp ou o Telegram usam o número completo. Na prática, quem abre a página consegue o número inteiro.",
           "A página não é indexada por buscadores. As prévias de link (WhatsApp, Telegram, redes sociais) mostram só o nome e a foto do pet, nunca os contatos.",
         ],
@@ -90,7 +94,8 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         id: "compartilhamento",
         title: "Com quem compartilhamos",
         items: [
-          "Provedores que operam o serviço em nosso nome (operadores): hospedagem e entrega do site, medição de uso do site, banco de dados e armazenamento das fotos. Eles só podem usar os dados para prestar esses serviços.",
+          "Provedores que operam o serviço em nosso nome (operadores): hospedagem e entrega do site, medição de uso do site, banco de dados, armazenamento das fotos e envio de e-mail. Eles só podem usar os dados para prestar esses serviços.",
+          "O e-mail com o código de confirmação é enviado pela Resend (resend.com), empresa dos Estados Unidos. Ela recebe o endereço de e-mail e a mensagem com o código, e mantém registros do envio. Não recebe os dados do pet nem os outros dados dos tutores.",
           "Qualquer pessoa que abra a página, no que ela mostra, como descrito em O que fica público.",
           "Autoridades, quando a lei ou uma ordem judicial exigir.",
         ],
@@ -102,7 +107,7 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         id: "exterior",
         title: "Transferência para fora do Brasil",
         paragraphs: [
-          "Alguns dos provedores podem guardar ou processar dados em servidores fora do Brasil. Quando isso acontece, a transferência segue o art. 33 da LGPD, com as garantias que ele prevê.",
+          "Alguns dos provedores podem guardar ou processar dados em servidores fora do Brasil, como a Resend, que envia o e-mail de confirmação a partir dos Estados Unidos. Quando isso acontece, a transferência segue o art. 33 da LGPD, com as garantias que ele prevê.",
         ],
       },
       {
@@ -128,6 +133,7 @@ export function privacyDocument(contact: LegalContact): LegalDocument {
         title: "Por quanto tempo guardamos",
         paragraphs: [
           "Guardamos os dados enquanto a página do pet estiver publicada. Se você pedir a remoção da página ou revogar o consentimento, tiramos a página do ar e eliminamos os dados em até 15 dias (art. 15 e art. 16 da LGPD).",
+          "O código de confirmação vale 10 minutos e é apagado quando é usado ou quando vence. O registro dos pedidos de código é apagado cerca de 24 horas depois do último pedido.",
           "Guardamos por mais tempo só o que a lei exigir, como os registros de acesso do provedor, pelo prazo legal.",
         ],
       },

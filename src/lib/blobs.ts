@@ -37,6 +37,21 @@ export { SUPPORTED_IMAGE_MIMES, MAX_IMAGE_BYTES, SaveImageException };
 export type { SaveImageError };
 
 /**
+ * Everything that can be wrong with a picture, checked without storing it.
+ * Throws `SaveImageException`; resolves with the file under its real type.
+ */
+export async function checkPetImage(hashId: string, file: File): Promise<File> {
+  validateImageUpload(hashId, file);
+
+  // The declared type is the client's word: go by the content, and store the
+  // file under the type it really is.
+  const head = new Uint8Array(await file.slice(0, IMAGE_SIGNATURE_BYTES).arrayBuffer());
+  const mime = detectImageMime(head);
+  if (!mime) throw new SaveImageException("invalid_type");
+  return mime === file.type ? file : new File([file], file.name, { type: mime });
+}
+
+/**
  * Persist an uploaded image and return the public URL to use in pets.json.
  * Throws `SaveImageException` for client-correctable problems.
  *
@@ -47,15 +62,7 @@ export async function savePetImage(
   hashId: string,
   file: File,
 ): Promise<string> {
-  validateImageUpload(hashId, file);
-
-  // The declared type is the client's word: go by the content, and store the
-  // file under the type it really is.
-  const head = new Uint8Array(await file.slice(0, IMAGE_SIGNATURE_BYTES).arrayBuffer());
-  const mime = detectImageMime(head);
-  if (!mime) throw new SaveImageException("invalid_type");
-  const verified = mime === file.type ? file : new File([file], file.name, { type: mime });
-
+  const verified = await checkPetImage(hashId, file);
   const provider = StorageProviderFactory.getInstance();
   return provider.saveImage(hashId, verified);
 }

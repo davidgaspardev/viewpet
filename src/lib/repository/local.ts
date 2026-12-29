@@ -17,10 +17,32 @@
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
-import type { Seedable, Pet, PetEntry, PetEntrySummary } from "./interface";
-import { isRegisteredStatus, type PetStore } from "@/types/pet";
+import type { Seedable, Pet, PetEntry, PetEntrySummary, RegisterOptions } from "./interface";
+import { sameContact } from "@/lib/utils/same-contact";
+import { isRegisteredStatus, type Guardian, type PetStore } from "@/types/pet";
 
 const DEFAULT_PATH = join(process.cwd(), "data", "local.db.json");
+
+/**
+ * Stored shape of a guardian whose e-mail was confirmed. Every embedded copy
+ * marked this way stands for the one shared guardian MongoDB keeps; the mark
+ * never leaves this file.
+ */
+type StoredGuardian = Guardian & { shared?: true };
+
+const isSharedBy = (guardian: StoredGuardian, email: string) =>
+  guardian.shared === true && guardian.email === email;
+
+function unmarked(pet: Pet): Pet {
+  return {
+    ...pet,
+    guardians: pet.guardians.map((stored: StoredGuardian) => {
+      const guardian = { ...stored };
+      delete guardian.shared;
+      return guardian;
+    }),
+  };
+}
 
 export class LocalPetRepository implements Seedable {
   private readonly dbPath: string;
@@ -49,7 +71,35 @@ export class LocalPetRepository implements Seedable {
     if (value === null) return { status: "reserved" };
     // An unrecognised status is never published (see isRegisteredStatus).
     if (!isRegisteredStatus(value.status)) return { status: "missing" };
-    return { status: value.status, pet: value };
+    return { status: value.status, pet: unmarked(value) };
+  }
+
+  async registerPet(hashId: string, pet: Pet, { verifiedEmail }: RegisterOptions = {}): Promise<boolean> {
+    // Read, check and write with no `await` in between: atomic within this process.
+    const data = this.read();
+    if (!(hashId in data) || data[hashId] !== null) return false;
+
+    const [primary, ...others] = pet.guardians;
+    if (!verifiedEmail || primary?.email !== verifiedEmail) {
+      data[hashId] = pet;
+    } else {
+      const shared: StoredGuardian = { ...primary, shared: true };
+      for (const other of Object.values(data)) {
+        if (!other) continue;
+        other.guardians = other.guardians.map((g) => (isSharedBy(g, verifiedEmail) ? shared : g));
+      }
+      data[hashId] = { ...pet, guardians: [shared, ...others] };
+    }
+    this.write(data);
+    return true;
+  }
+
+  async countPetsAffectedBy(guardian: Guardian): Promise<number> {
+    const { email } = guardian;
+    if (!email) return 0;
+    return Object.values(this.read()).filter(
+      (pet) => pet?.guardians.some((g) => isSharedBy(g, email) && !sameContact(g, guardian)),
+    ).length;
   }
 
   async setPet(hashId: string, pet: Pet): Promise<void> {
