@@ -152,6 +152,15 @@ describe("requestEmailCode", () => {
     });
     expect(await requestEmailCode(TAG, EMAIL, "pt-BR")).toEqual({ ok: false, error: "verification_unavailable" });
     expect(await submit(form(attempted))).toEqual(error("code_expired"));
+    // Trying again at once is not "we have just sent a code": nothing was sent.
+    expect(await requestEmailCode(TAG, EMAIL, "pt-BR")).toEqual({ ok: false, error: "verification_unavailable" });
+  });
+
+  test("an address wrapped so as to pass for another one is refused", async () => {
+    for (const disguised of [`a<${EMAIL}>`, `<${EMAIL}>`, `x,${EMAIL}`, `${EMAIL}.`]) {
+      expect(await requestEmailCode(TAG, disguised, "pt-BR")).toEqual({ ok: false, error: "invalid_email" });
+    }
+    expect(mail.sent).toHaveLength(0);
   });
 });
 

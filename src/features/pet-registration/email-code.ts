@@ -113,6 +113,9 @@ export async function sendEmailCode({
   } catch (err) {
     logFailure("send failed", err);
     await store.consumeCode(key, codeHash);
+    // Nothing was sent: the address gets its send back, so trying again doesn't
+    // answer "we have just sent a code". The caller's stays counted.
+    await store.releaseSend(emailKey, now);
     return { ok: false, error: "verification_unavailable" };
   }
   return { ok: true };
